@@ -9,60 +9,146 @@ class Biblioteca {
     private $conn;
 
     public function __construct() {
-        // TODO: Inicializar conexión a base de datos
+        $this->db = new Database();
+        $this->conn = $this->db->getConnection();
     }
 
     // Gestión de Libros
     public function agregarLibro(Libro $libro) {
-        // TODO: Insertar libro en base de datos
+        $sql = "INSERT INTO libros (titulo, autor, isbn, cantidad) VALUES (:titulo, :autor, :isbn, :cantidad)";
+        $stmt = $this->conn->prepare($sql);
+        return $stmt->execute([
+            ':titulo' => $libro->getTitulo(),
+            ':autor' => $libro->getAutor(),
+            ':isbn' => $libro->getIsbn(),
+            ':cantidad' => $libro->getCantidad()
+        ]);
     }
 
     public function editarLibro($id, $nuevosDatos) {
-        // TODO: Actualizar libro en base de datos
+        $sql = "UPDATE libros SET titulo = :titulo, autor = :autor, isbn = :isbn, cantidad = :cantidad WHERE id = :id";
+        $stmt = $this->conn->prepare($sql);
+        $nuevosDatos[':id'] = $id;
+        return $stmt->execute($nuevosDatos);
     }
 
     public function eliminarLibro($id) {
-        // TODO: Eliminar libro de base de datos
+        $sql = "DELETE FROM libros WHERE id = :id";
+        $stmt = $this->conn->prepare($sql);
+        return $stmt->execute([':id' => $id]);
     }
 
     public function obtenerLibros() {
-        // TODO: Retornar lista de libros disponibles
-        return [];
+        $sql = "SELECT * FROM libros";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function buscarLibro($id) {
-        // TODO: Retornar un libro específico
+        $sql = "SELECT * FROM libros WHERE id = :id";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute([':id' => $id]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
     }
 
     // Gestión de Usuarios
     public function agregarUsuario(Usuario $usuario) {
-        // TODO: Insertar usuario en base de datos
+        $sql = "INSERT INTO usuarios (nombre, email, telefono) VALUES (:nombre, :email, :telefono)";
+        $stmt = $this->conn->prepare($sql);
+        return $stmt->execute([
+            ':nombre' => $usuario->getNombre(),
+            ':email' => $usuario->getEmail(),
+            ':telefono' => $usuario->getTelefono()
+        ]);
     }
 
     public function editarUsuario($id, $nuevosDatos) {
-        // TODO: Actualizar usuario en base de datos
+        $sql = "UPDATE usuarios SET nombre = :nombre, email = :email, telefono = :telefono WHERE id = :id";
+        $stmt = $this->conn->prepare($sql);
+        $nuevosDatos[':id'] = $id;
+        return $stmt->execute($nuevosDatos);
     }
 
     public function eliminarUsuario($id) {
-        // TODO: Eliminar usuario de base de datos
+        $sql = "DELETE FROM usuarios WHERE id = :id";
+        $stmt = $this->conn->prepare($sql);
+        return $stmt->execute([':id' => $id]);
     }
 
     public function obtenerUsuarios() {
-        // TODO: Retornar lista de usuarios
-        return [];
+        $sql = "SELECT * FROM usuarios";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     // Gestión de Préstamos
     public function prestarLibro($libro_id, $usuario_id) {
-        // TODO: Crear registro de préstamo y actualizar stock de libros
+        try {
+            $this->conn->beginTransaction();
+
+            // 1. Insertar el registro del préstamo
+            $sql = "INSERT INTO prestamos (libro_id, usuario_id, fecha_prestamo, estado) VALUES (:libro_id, :usuario_id, CURDATE(), 'Activo')";
+            $stmt = $this->conn->prepare($sql);
+            $stmt->execute([
+                ':libro_id' => $libro_id,
+                ':usuario_id' => $usuario_id
+            ]);
+
+            // 2. Descontar la cantidad de libros disponibles en el inventario
+            $sqlUpdate = "UPDATE libros SET cantidad = cantidad - 1 WHERE id = :libro_id";
+            $stmtUpdate = $this->conn->prepare($sqlUpdate);
+            $stmtUpdate->execute([':libro_id' => $libro_id]);
+
+            $this->conn->commit();
+            return true;
+        } catch (Exception $e) {
+            $this->conn->rollBack();
+            return false;
+        }
     }
 
     public function devolverLibro($prestamo_id) {
-        // TODO: Actualizar fecha de devolución y estado del préstamo, actualizar stock
+        try {
+            $this->conn->beginTransaction();
+
+            // 1. Obtener el ID del libro asociado a este préstamo
+            $sqlGet = "SELECT libro_id FROM prestamos WHERE id = :id";
+            $stmtGet = $this->conn->prepare($sqlGet);
+            $stmtGet->execute([':id' => $prestamo_id]);
+            $prestamo = $stmtGet->fetch(PDO::FETCH_ASSOC);
+
+            if ($prestamo) {
+                // 2. Actualizar el estado del préstamo a 'Devuelto' y registrar la fecha
+                $sql = "UPDATE prestamos SET fecha_devolucion = CURDATE(), estado = 'Devuelto' WHERE id = :id";
+                $stmt = $this->conn->prepare($sql);
+                $stmt->execute([':id' => $prestamo_id]);
+
+                // 3. Devolver la unidad al stock de libros
+                $sqlUpdate = "UPDATE libros SET cantidad = cantidad + 1 WHERE id = :libro_id";
+                $stmtUpdate = $this->conn->prepare($sqlUpdate);
+                $stmtUpdate->execute([':libro_id' => $prestamo['libro_id']]);
+            }
+
+            $this->conn->commit();
+            return true;
+        } catch (Exception $e) {
+            $this->conn->rollBack();
+            return false;
+        }
     }
 
     public function obtenerPrestamosActivos() {
-        // TODO: Retornar lista de préstamos activos
-        return [];
+        // Se utiliza un JOIN para devolver información descriptiva en vez de solo IDs
+        $sql = "SELECT p.id, l.titulo AS libro, u.nombre AS usuario, p.fecha_prestamo, p.estado 
+                FROM prestamos p 
+                INNER JOIN libros l ON p.libro_id = l.id 
+                INNER JOIN usuarios u ON p.usuario_id = u.id 
+                WHERE p.estado = 'Activo'";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 }
+?>
